@@ -11,8 +11,8 @@ Close SteelSeries GG and OpenGG first. Requires: pip install hidapi
   python apex_idle_dim.py --color ff0000       turn on a fixed color (RRGGBB)
   python apex_idle_dim.py --color off          back to the profile's pattern
 
---color turns on a mode that is lost when the keyboard is powered off; --save only
-stores the color. The USB cable is preferred, otherwise the wireless receiver is used.
+The color cannot be stored permanently: run --color again after the keyboard was powered
+off or the profile was changed. The USB cable is preferred, otherwise the receiver is used.
 Factory default: 60000 ms. Short form: -t 0 or just 0.
 """
 import argparse
@@ -24,6 +24,8 @@ VID = 0x1038
 # PID -> bit added to the opcode: cable is direct, the receiver forwards with 0x40 (rule from OpenGG)
 TRANSPORTS = {0x1646: 0x00, 0x1644: 0x40}
 tunnel = 0
+# Key codes that have an LED, from the firmware's table
+LEDS = [*range(0x04, 0x46), *range(0x49, 0x53), 0x64, *range(0x87, 0x8C), *range(0xE0, 0xE8), 0xF0, 0xFB]
 
 
 def timeout_ms(text):
@@ -61,11 +63,12 @@ def send(h, *payload):
         raise SystemExit("HID report was not sent completely")
 
 
-def request(h, *payload, wait=1.5):
+def request(h, *payload, wait=1.5, release=True):
     """Send a command; return (reply or None, other reports received)."""
-    # Release temporary RGB control (no reply), otherwise replies may be missing.
-    send(h, 0x22)
-    time.sleep(0.05)
+    if release:
+        # Release live colors (no reply), otherwise replies may be missing.
+        send(h, 0x22)
+        time.sleep(0.05)
     for _ in range(200):  # discard old reports
         if not h.read(65, 1):
             break
@@ -102,8 +105,9 @@ def diagnose(h, opcode, other):
 
 def cmd(h, *payload):
     other = []
-    for _ in range(3):  # every command used here is safe to repeat
-        reply, seen = request(h, *payload)
+    for attempt in range(4):  # every command used here is safe to repeat
+        # Try without releasing first so that a color already set is kept.
+        reply, seen = request(h, *payload, release=attempt > 0)
         if reply:
             return reply
         other += seen
@@ -127,34 +131,37 @@ def color(text):
     return bytes.fromhex(value)
 
 
-def set_win_color(h, rgb):
-    """In this mode the firmware always paints the Windows key with its 'locked' color."""
+def leave_lock_mode(h):
+    """Earlier versions used the lock mode, which blocks the Windows keys over wireless."""
+    old = cmd(h, 0xBD)
+    if not old[2] & 0x01:
+        return
     enabled = cmd(h, 0xA0)[19]
-    # Bytes 22-24 color, 25 switch (unchanged), 26 apply; all other fields stay as they are.
-    r = cmd(h, 0x20, *bytes(21), *rgb, enabled, 1)
-    if any(r[1:6]) or cmd(h, 0xA0)[16:19] != rgb:
-        raise SystemExit(f"Windows key color was not applied: {r[:8].hex()}")
+    # Factory defaults: locked Windows key color white, mode off, mask 02 (Windows key can be locked)
+    r = cmd(h, 0x20, *bytes(21), 0xFF, 0xFF, 0xFF, enabled, 1)
+    if any(r[1:6]):
+        raise SystemExit(f"Reset rejected: {r[:8].hex()}")
+    r = cmd(h, 0x3D, 0, 0x02)
+    new = cmd(h, 0xBD)
+    if r[1] != 0 or new[1] or new[2] & 0x3F != 0x02:
+        raise SystemExit("Could not reset the lock mode")
+    print("Lock mode reset to factory defaults")
 
 
 def set_color(h, value):
-    """Firmware mode 3D: mask bit 0 = all keys in the color set by 3E."""
-    old = cmd(h, 0xBD)
-    print(f"Mode before: {'on' if old[1] else 'off'}, feature mask {old[2] & 0x3F:02x}")
+    """Set the color per key (21) or release live colors (22); neither is acknowledged."""
     if value == "off":
-        set_win_color(h, b"\xff\xff\xff")  # factory default
-        r = cmd(h, 0x3D, 0, old[2] & 0x3F)
-    else:
-        r = cmd(h, 0x3E, *value)
-        if r[1] != 0:
-            raise SystemExit(f"Color rejected: {r[:4].hex()}")
-        set_win_color(h, value)
-        r = cmd(h, 0x3D, 1, 0x01)
-    if r[1] != 0:
-        raise SystemExit(f"Mode rejected: {r[:4].hex()}")
-    new, rgb = cmd(h, 0xBD), cmd(h, 0xBE)
-    if bool(new[1]) != (value != "off") or (value != "off" and rgb[1:4] != value):
-        raise SystemExit("Values read back do not match")
-    print(f"Fixed color: {'#' + rgb[1:4].hex() if new[1] else 'off'}")
+        send(h, 0x22)
+        time.sleep(0.05)
+        print("Fixed color: off")
+        return
+    report = bytes([0, 0x21 | tunnel, len(LEDS)]) + b"".join(bytes([key]) + value for key in LEDS)
+    report = report.ljust(642, b"\0")
+    for _ in range(2):  # no acknowledgement, so send it twice to be safe
+        if h.send_feature_report(report) != len(report):
+            raise SystemExit("Color was not sent completely")
+        time.sleep(0.1)
+    print(f"Fixed color sent: #{value.hex()}")
 
 
 def main():
@@ -164,7 +171,7 @@ def main():
     p.add_argument("timeout_pos", nargs="?", type=timeout_ms, metavar="MS", help="short form of --timeout MS")
     p.add_argument("--color", type=color, metavar="RRGGBB", help="fixed color for all keys, or off")
     p.add_argument("--list", action="store_true", help="only list SteelSeries devices")
-    p.add_argument("--save", action="store_true", help="store permanently")
+    p.add_argument("--save", action="store_true", help="store settings permanently, but not the color")
     a = p.parse_args()
     if a.timeout is not None and a.timeout_pos is not None:
         p.error("give the timeout only once")
@@ -189,12 +196,14 @@ def main():
             if show(h) != a.timeout:
                 raise SystemExit("Value read back does not match, nothing stored")
         if a.color is not None:
-            set_color(h, a.color)
+            leave_lock_mode(h)
         if a.save:
             r = cmd(h, 0x11, 5)
             if r[1] != 0:
                 raise SystemExit(f"Saving failed: {r[:4].hex()}")
-            print("Stored permanently")
+            print("Settings stored permanently (without the fixed color)")
+        if a.color is not None:
+            set_color(h, a.color)  # last, other commands can clear the color
     finally:
         h.close()
 

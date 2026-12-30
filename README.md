@@ -33,17 +33,22 @@ On Windows, use `py` instead of `python` if needed.
 
 ## Notes
 
-- The fixed color uses the keyboard's lock mode. The mode is lost when the keyboard is powered off;
-  `--save` only stores the color. To apply it automatically, run the script when you log in.
-- The key combination for the Windows key lock toggles the same mode. The script sets that mode to
-  "color only", so the combination no longer locks the Windows key afterwards, even after `--color off`.
-- `--color off` resets the color of the Windows key lock indicator to white, the factory default.
-- With `--save`, all current lighting settings on the keyboard are stored, not just the one you changed.
+- The fixed color cannot be stored on the keyboard. Run the script again after the keyboard was powered
+  off or the profile was changed. To apply it automatically, run the script when you log in.
+- SteelSeries GG and other RGB programs can overwrite the color while they are running.
+- `--save` stores all current lighting settings on the keyboard, not just the one you changed.
+
+### Upgrading from the first version
+
+The first version set the color through the keyboard's lock mode. Over the wireless receiver this
+blocked the Windows keys. Run the new version once with `--color ff0000 --save` (any color) to reset
+the lock settings to their factory defaults and store them.
 
 ## Test status
 
-- Fixed color: seen working on real hardware
-- Dimming timeout, `--save` and Windows key color: only tested against a simulated keyboard so far
+- Fixed color, with the Windows keys still working: confirmed on real hardware
+- Timeout: a changed value was read back from real hardware; the dimming itself has not been confirmed yet
+- `--save`: only tested against a simulated keyboard so far
 
 ## Protocol
 
@@ -52,10 +57,10 @@ Opcodes over the USB cable; add `0x40` when using the receiver.
 | Opcode | Meaning |
 |---|---|
 | `A0` / `20` | read / set lighting settings (including the timeout in ms, uint32 LE) |
-| `BD` / `3D` | read / set lock mode: on/off, feature mask (bit 0 = fixed color) |
-| `BE` / `3E` | read / set fixed color (RGB) |
+| `21` | set live colors per key: count, then key code, R, G, B for each key (feature report, not acknowledged) |
+| `22` | release live colors |
+| `BD` / `3D` | read / set lock mode: on/off, feature mask (only used to reset it) |
 | `11 05` | store settings in flash |
-| `22` | release temporary RGB control |
 
 The transport details (interface, reports, `+0x40` rule) are documented by
 [OpenGG](https://github.com/GUHPY/OpenGG).
