@@ -40,10 +40,30 @@ python apex_idle_dim.py --brightness 10 --dim-level 4 --timeout 300000 --color f
 
 On Windows, use `py` instead of `python` if needed.
 
+## Autostart on Windows
+
+This applies the fixed color every time you log in. Run it in PowerShell (no admin rights needed) from
+the folder that contains the script, and put your color in the first line:
+
+```powershell
+$color = "2222ff"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\Tools" | Out-Null
+Copy-Item .\apex_idle_dim.py "$env:USERPROFILE\Tools\"
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\Keyboard color.lnk")
+$s.TargetPath = (Get-Command pyw.exe).Source
+$s.Arguments = "`"$env:USERPROFILE\Tools\apex_idle_dim.py`" --color $color"
+$s.Save()
+```
+
+`pyw` runs the script without a console window. To test it, press `Win+R`, enter `shell:startup` and
+double-click `Keyboard color`. To change the color, run the block again with a new value. To remove the
+autostart, delete the shortcut from that folder.
+
 ## Notes
 
 - The fixed color cannot be stored on the keyboard. Run the script again after the keyboard was powered
-  off or the profile was changed. To apply it automatically, run the script when you log in.
+  off or the profile was changed. To apply it automatically, see
+  [Autostart on Windows](#autostart-on-windows).
 - Changing other settings can clear the fixed color, so give `--color` in the same call.
 - If the dim level is equal to or higher than the brightness, no dimming is visible.
 - SteelSeries GG and other RGB programs can overwrite the color while they are running.
@@ -60,6 +80,7 @@ the lock settings to their factory defaults and store them.
 - Fixed color, with the Windows keys still working: confirmed on real hardware
 - `--timeout`, including the dimming after the set time: confirmed on real hardware
 - `--brightness`, `--dim-level` and `--save`: confirmed on real hardware
+- Setting the color through the Windows startup shortcut: confirmed on real hardware
 
 ## Protocol
 
