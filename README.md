@@ -59,7 +59,7 @@ the lock settings to their factory defaults and store them.
 
 - Fixed color, with the Windows keys still working: confirmed on real hardware
 - Timeout: a changed value was read back from real hardware; the dimming itself has not been confirmed yet
-- `--brightness`, `--dim-level` and `--save`: only tested against a simulated keyboard so far
+- `--brightness`, `--dim-level` and `--save`: confirmed on real hardware
 
 ## Protocol
 
