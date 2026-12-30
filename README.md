@@ -58,7 +58,7 @@ the lock settings to their factory defaults and store them.
 ## Test status
 
 - Fixed color, with the Windows keys still working: confirmed on real hardware
-- Timeout: a changed value was read back from real hardware; the dimming itself has not been confirmed yet
+- `--timeout`, including the dimming after the set time: confirmed on real hardware
 - `--brightness`, `--dim-level` and `--save`: confirmed on real hardware
 
 ## Protocol
