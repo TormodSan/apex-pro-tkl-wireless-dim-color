@@ -3,6 +3,7 @@
 A small Python script for the SteelSeries Apex Pro TKL Wireless Gen 3 (2024) that works without SteelSeries GG:
 
 - change how long the keyboard waits before dimming its lighting, or turn dimming off
+- change the brightness while typing and the brightness after dimming
 - light all keys in one fixed color instead of the built-in rainbow pattern
 
 Unofficial project, not affiliated with SteelSeries. The commands were found by analyzing
@@ -24,9 +25,17 @@ python apex_idle_dim.py                      # read only
 python apex_idle_dim.py --timeout 0          # turn dimming off
 python apex_idle_dim.py --timeout 300000     # dim after 5 minutes (factory default: 60000)
 python apex_idle_dim.py --timeout 0 --save   # store permanently
+python apex_idle_dim.py --brightness 8       # brightness while typing (0-10)
+python apex_idle_dim.py --dim-level 4        # brightness after the timeout (0-10)
 python apex_idle_dim.py --color ff0000       # fixed color
 python apex_idle_dim.py --color off          # back to the profile's pattern
 python apex_idle_dim.py --list               # list SteelSeries devices
+```
+
+Options can be combined. Only the values you give are changed, for example:
+
+```
+python apex_idle_dim.py --brightness 10 --dim-level 4 --timeout 300000 --color ff0000 --save
 ```
 
 On Windows, use `py` instead of `python` if needed.
@@ -35,6 +44,8 @@ On Windows, use `py` instead of `python` if needed.
 
 - The fixed color cannot be stored on the keyboard. Run the script again after the keyboard was powered
   off or the profile was changed. To apply it automatically, run the script when you log in.
+- Changing other settings can clear the fixed color, so give `--color` in the same call.
+- If the dim level is equal to or higher than the brightness, no dimming is visible.
 - SteelSeries GG and other RGB programs can overwrite the color while they are running.
 - `--save` stores all current lighting settings on the keyboard, not just the one you changed.
 
@@ -48,7 +59,7 @@ the lock settings to their factory defaults and store them.
 
 - Fixed color, with the Windows keys still working: confirmed on real hardware
 - Timeout: a changed value was read back from real hardware; the dimming itself has not been confirmed yet
-- `--save`: only tested against a simulated keyboard so far
+- `--brightness`, `--dim-level` and `--save`: only tested against a simulated keyboard so far
 
 ## Protocol
 
@@ -56,7 +67,7 @@ Opcodes over the USB cable; add `0x40` when using the receiver.
 
 | Opcode | Meaning |
 |---|---|
-| `A0` / `20` | read / set lighting settings (including the timeout in ms, uint32 LE) |
+| `A0` / `20` | read / set lighting settings (brightness, dim level, timeout in ms as uint32 LE, and more) |
 | `21` | set live colors per key: count, then key code, R, G, B for each key (feature report, not acknowledged) |
 | `22` | release live colors |
 | `BD` / `3D` | read / set lock mode: on/off, feature mask (only used to reset it) |

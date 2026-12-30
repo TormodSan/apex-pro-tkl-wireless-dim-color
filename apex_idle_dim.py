@@ -8,6 +8,8 @@ Close SteelSeries GG and OpenGG first. Requires: pip install hidapi
   python apex_idle_dim.py --timeout 0          turn idle dimming off
   python apex_idle_dim.py --timeout 300000     dim after 5 minutes
   python apex_idle_dim.py --timeout 0 --save   also store it permanently
+  python apex_idle_dim.py --brightness 8       brightness while typing (0-10)
+  python apex_idle_dim.py --dim-level 4        brightness after the timeout (0-10)
   python apex_idle_dim.py --color ff0000       turn on a fixed color (RRGGBB)
   python apex_idle_dim.py --color off          back to the profile's pattern
 
@@ -32,6 +34,13 @@ def timeout_ms(text):
     value = int(text)
     if not 0 <= value <= 0xFFFFFFFF:
         raise argparse.ArgumentTypeError("timeout must be between 0 and 4294967295 ms")
+    return value
+
+
+def level(text):
+    value = int(text)
+    if not 0 <= value <= 10:
+        raise argparse.ArgumentTypeError("value must be between 0 and 10")
     return value
 
 
@@ -119,7 +128,19 @@ def show(h):
     r = cmd(h, 0xA0)
     timeout = struct.unpack_from("<I", r, 3)[0]
     print(f"Brightness {r[1]} | Dim level {r[2]} | Timeout {timeout} ms{' (off)' if timeout == 0 else ''}")
-    return timeout
+    return r[1], r[2], timeout
+
+
+def set_lighting(h, brightness, dim_level, timeout):
+    """Set only the given values; None leaves a value unchanged (flag byte 0)."""
+    wanted = (brightness, dim_level, timeout)
+    b, d, t = (v or 0 for v in wanted)
+    fb, fd, ft = (int(v is not None) for v in wanted)
+    r = cmd(h, 0x20, b, fb, d, fd, *struct.pack("<I", t), ft)
+    if any(r[1:6]):
+        raise SystemExit(f"The keyboard rejected the values: {r[:8].hex()}")
+    if any(v is not None and v != now for v, now in zip(wanted, show(h))):
+        raise SystemExit("Values read back do not match, nothing stored")
 
 
 def color(text):
@@ -169,6 +190,8 @@ def main():
     p.add_argument("-t", "--timeout", type=timeout_ms, metavar="MS",
                    help="dim after MS milliseconds, 0 = off; read only if omitted")
     p.add_argument("timeout_pos", nargs="?", type=timeout_ms, metavar="MS", help="short form of --timeout MS")
+    p.add_argument("--brightness", type=level, metavar="0-10", help="brightness while typing")
+    p.add_argument("--dim-level", type=level, metavar="0-10", help="brightness after the timeout")
     p.add_argument("--color", type=color, metavar="RRGGBB", help="fixed color for all keys, or off")
     p.add_argument("--list", action="store_true", help="only list SteelSeries devices")
     p.add_argument("--save", action="store_true", help="store settings permanently, but not the color")
@@ -177,8 +200,9 @@ def main():
         p.error("give the timeout only once")
     if a.timeout is None:
         a.timeout = a.timeout_pos
-    if a.save and a.timeout is None and a.color is None:
-        p.error("--save needs --timeout or --color")
+    change = any(v is not None for v in (a.brightness, a.dim_level, a.timeout))
+    if a.save and not change and a.color is None:
+        p.error("--save needs --brightness, --dim-level, --timeout or --color")
 
     import hid
     if a.list:
@@ -188,13 +212,8 @@ def main():
     h.open_path(find_device(hid))
     try:
         show(h)
-        if a.timeout is not None:
-            # Only the timeout flag (last byte) is set, everything else stays unchanged.
-            r = cmd(h, 0x20, 0, 0, 0, 0, *struct.pack("<I", a.timeout), 1)
-            if any(r[1:6]):
-                raise SystemExit(f"The keyboard rejected the value: {r[:8].hex()}")
-            if show(h) != a.timeout:
-                raise SystemExit("Value read back does not match, nothing stored")
+        if change:
+            set_lighting(h, a.brightness, a.dim_level, a.timeout)
         if a.color is not None:
             leave_lock_mode(h)
         if a.save:
